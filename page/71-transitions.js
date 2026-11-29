@@ -27,10 +27,9 @@
     if (!Array.isArray(list)) return;
     for (const info of list) {
       const id = String(info?.trackId || info?.realId || requestUrl.searchParams.get('trackId') || '').split(':')[0];
-      // Только готовое несегментированное аудио, уже выданное приложению.
-      if (!/^\d+$/.test(id) || info?.transport !== 'raw' || info.key || info.encryption) continue;
-      const url = safeSource(info.urls?.[0] || info.url);
-      if (!url) continue;
+      if (!/^\d+$/.test(id) || !info?.transport) continue;
+      // Для чтения целиком подходят готовые открытые файлы. Остальные слушает родной декодер.
+      const url = info.transport === 'raw' && !info.key && !info.encryption ? safeSource(info.urls?.[0] || info.url) : null;
       rawSources.delete(id);
       rawSources.set(id, { url, until: Date.now() + 120_000 });
     }
@@ -42,9 +41,9 @@
     const { id } = track;
     if (/^7[01]\d{11}$/.test(id)) return window.overtone.mixSource(id);
     const raw = rawSources.get(id);
-    if (raw?.until > Date.now()) return raw;
+    if (raw?.until > Date.now()) return raw.url ? raw : null;
     const url = safeSource(element?.currentSrc);
-    return url ? { url } : null;
+    return url?.startsWith('http://127.0.0.1:') ? { url } : null;
   }
   async function bytesOf(url, signal) {
     const response = await nativeFetch(url, { signal, credentials: 'omit' });
@@ -116,7 +115,7 @@
   }
 
   let job = null, prepared = null, automatic = null;
-  let nextProbe = 0, effects = null;
+  let nextProbe = 0, effects = null, live = null;
   const optionsKey = (value) => JSON.stringify(value);
   const same = (left, right) => left?.from === right?.from && left?.to === right?.to;
   const analyseMode = (options) => options.mode === 'dj' || (options.mode === 'gapless' && options.trim);
@@ -134,12 +133,46 @@
       const current = ot.mixQueue();
       if (!same(snapshot, current) || request.key !== optionsKey(settings(ot.config))) return;
       const plan = mix.plan(first, second, { ...options, earliest: (ot.position() || 0) + 2 });
-      prepared = { snapshot, key: request.key, plan, applied: false };
+      prepared = { snapshot, key: request.key, plan, applied: false, strategy: 'pair' };
     } catch {
       // Смена очереди и необработанный формат оставляют обычное плавное перекрытие.
     } finally { if (job === request) job = null; }
   }
+  function collectLive() {
+    if (ot.isNativeMixPreview?.()) return;
+    if (settings(ot.config).mode !== 'dj' || automatic?.strategy === 'pair') { live = null; return; }
+    const snapshot = ot.mixQueue();
+    const { element } = snapshot;
+    if (!snapshot.a || !snapshot.b || !element || element.paused || element.seeking || element.readyState < 2 || snapshot.busy) return;
+    const time = element.currentTime;
+    if (!live || !same(live.snapshot, snapshot) || live.snapshot.element !== element) live = { snapshot, samples: [], data: null };
+    const samples = live.samples, previous = samples.at(-1)?.time;
+    if (previous === time) return;
+    if (previous !== undefined && (time < previous || time - previous > 0.23)) samples.length = 0;
+    const entry = [...ot.audio?.chains || []].find(([context]) => context.__otElement === element);
+    if (!entry) return;
+    const [context, { analyser }] = entry;
+    live.data ||= new Float32Array(analyser.frequencyBinCount);
+    analyser.getFloatFrequencyData(live.data);
+    const resolution = context.sampleRate / analyser.fftSize;
+    const limit = Math.min(live.data.length, Math.ceil(3200 / resolution));
+    let low = 0, level = 0;
+    for (let i = 1; i < limit; i++) {
+      const power = 10 ** (live.data[i] / 10);
+      level += power;
+      if (i * resolution < 220) low += power;
+    }
+    samples.push({ time, low, level });
+    while (samples.length > 440 || time - samples[0].time > 17) samples.shift();
+  }
+  function applyPrepared(candidate) {
+    if (!candidate.plan || candidate.applied || !ot.applyMixPlan(candidate.snapshot, candidate.plan)) return false;
+    automatic = candidate;
+    candidate.applied = true;
+    return true;
+  }
   function sync() {
+    if (ot.isNativeMixPreview?.()) return;
     const options = settings(ot.config), key = optionsKey(options);
     if (prepared?.key !== key) prepared = null;
     if (!analyseMode(options) && !automatic && !job) return;
@@ -151,14 +184,15 @@
       if (ot.applyMixPlan(snapshot, null)) automatic = null;
     }
     if (!analyseMode(options) || !snapshot.a || !snapshot.b || snapshot.a.id === snapshot.b.id) return;
-    if (prepared && same(prepared.snapshot, snapshot) && prepared.key === key) {
-      if (prepared.plan && !prepared.applied && ot.applyMixPlan(snapshot, prepared.plan)) {
-        automatic = prepared;
-        prepared.applied = true;
-      }
-      return;
+    if (automatic && snapshot.element?.currentTime > automatic.plan.out + 0.7 && ot.applyMixPlan(snapshot, null)) {
+      automatic = prepared = null;
     }
-    if (!job && performance.now() >= nextProbe) {
+    if (prepared && (prepared.applied || applyPrepared(prepared))) return;
+    if (!automatic && options.mode === 'dj' && same(live?.snapshot, snapshot)) {
+      const plan = mix.livePlan(live.samples, snapshot.element?.currentTime, snapshot.a.durationMs / 1000, options);
+      if (plan) applyPrepared({ snapshot, key, plan, applied: false, strategy: 'live' });
+    }
+    if (!prepared && !job && performance.now() >= nextProbe) {
       nextProbe = performance.now() + 2500;
       analysePair(snapshot, options);
     }
@@ -224,10 +258,10 @@
     if (!effects && !['dj', 'bass', 'echo'].includes(options.mode)) return;
     const queue = ot.mixQueue(), { outgoing: out, incoming } = queue;
     if (!effects && queue.busy && out && incoming && out !== incoming && !out.paused && !incoming.paused) {
-      const selected = options.mode === 'dj' ? automatic?.plan : null;
+      const selected = preview?.native ? preview.plan : options.mode === 'dj' ? automatic?.plan : null;
       const style = selected?.style || options.mode;
       if (!['bass', 'echo'].includes(style) && (!selected || selected.rate === 1)) return;
-      const from = automatic?.snapshot.from || queue.from;
+      const from = (preview?.native ? preview.snapshot : automatic?.snapshot)?.from || queue.from;
       const params = from?.getCrossParams?.();
       const length = selected?.length || (params ? params.outStop - params.outStart : options.length);
       effects = {
@@ -272,6 +306,7 @@
   const configureEffects = () => {
     const active = ['dj', 'bass', 'echo'].includes(settings(ot.config).mode);
     if ((active || effects) && !effectTimer) effectTimer = setInterval(() => {
+      collectLive();
       updateEffects();
       if (!effects && !['dj', 'bass', 'echo'].includes(settings(ot.config).mode)) configureEffects();
     }, STEP);
@@ -279,11 +314,18 @@
   };
   ot.on('config', configureEffects);
   configureEffects();
-  window.addEventListener('pagehide', () => { cancelJob(); resetEffects(); stopPreview(); });
+  window.addEventListener('pagehide', () => { cancelJob(); resetEffects(); stopPreview(preview, false); });
 
   let preview = null;
   function stopPreview(owner = preview, resume = true) {
     if (!owner || preview !== owner) return;
+    if (owner.native) {
+      if (!owner.abort.signal.aborted) {
+        owner.abort.abort(resume ? 'stop' : 'manual');
+        ot.emit('mix-preview', { phase: 'restoring' });
+      }
+      return;
+    }
     preview = null;
     owner.abort.abort();
     clearTimeout(owner.timer);
@@ -291,6 +333,16 @@
     if (resume && owner.paused && same(owner.snapshot, ot.mixQueue()) && ot.status() === 'paused'
       && Math.abs(ot.position() - owner.position) < 0.8) Promise.resolve(ot.mixTransport('resume')).catch(() => {});
     ot.emit('mix-preview', { phase: 'idle' });
+  }
+  function previewPlan(config, options, currentDurationMs, nextDurationMs) {
+    const fade = window.__otFadeParameters(currentDurationMs, config.crossfadeSeconds, config);
+    const incoming = window.__otFadeParameters(nextDurationMs, config.crossfadeSeconds, config);
+    return {
+      style: options.mode === 'dj' ? 'crossfade' : options.mode,
+      out: fade?.outStart ?? currentDurationMs / 1000,
+      length: fade ? fade.outStop - fade.outStart : 0,
+      inLength: incoming?.inStop || 0, input: 0, rate: 1,
+    };
   }
   function renderPreview(context, a, b, plan, options, volume) {
     const old = context.createBufferSource(), next = context.createBufferSource();
@@ -344,11 +396,25 @@
     ot.emit('mix-preview', { phase: 'loading' });
     const signal = AbortSignal.any([owner.abort.signal, AbortSignal.timeout(30_000)]);
     const config = { ...ot.config }, options = settings(config);
+    let errorMessage = 'Не удалось подготовить звук для предпрослушивания.';
     try {
+      const aUrl = await source(snapshot.a, snapshot.element), bUrl = await source(snapshot.b);
+      if (signal.aborted || preview !== owner) return;
+      if (!aUrl || !bUrl || Math.max(snapshot.a.durationMs, snapshot.b.durationMs) > MAX_SECONDS * 1000) {
+        if (!same(snapshot, ot.mixQueue()) || ot.mixQueue().busy) throw signalError();
+        const active = automatic && same(automatic.snapshot, snapshot) && automatic.key === optionsKey(options) ? automatic.plan : null;
+        owner.native = true;
+        owner.plan = active || previewPlan(config, options, snapshot.a.durationMs, snapshot.b.durationMs);
+        errorMessage = 'Родной плеер не смог проиграть стык. Проверь, что оба трека доступны.';
+        await ot.playNativeMixPreview(snapshot, owner.plan, signal, () => {
+          if (!signal.aborted) ot.emit('mix-preview', { phase: 'playing', fallback: options.mode === 'dj' && !active });
+        }, () => { if (!owner.abort.signal.aborted) ot.emit('mix-preview', { phase: 'restoring' }); });
+        owner.native = false;
+        stopPreview(owner);
+        return;
+      }
       const context = owner.context = new AudioContext();
       await context.resume();
-      const aUrl = await source(snapshot.a, snapshot.element), bUrl = await source(snapshot.b);
-      if (!aUrl || !bUrl || Math.max(snapshot.a.durationMs, snapshot.b.durationMs) > MAX_SECONDS * 1000) throw signalError();
       const a = await context.decodeAudioData(await bytesOf(aUrl.url, signal));
       const b = await context.decodeAudioData(await bytesOf(bUrl.url, signal));
       if (signal.aborted || preview !== owner || !same(snapshot, ot.mixQueue()) || ot.mixQueue().busy) throw signalError();
@@ -360,14 +426,7 @@
           selected = mix.plan(first, second, options);
         }
       }
-      const out = window.__otFadeParameters(a.duration * 1000, config.crossfadeSeconds, config);
-      const incoming = window.__otFadeParameters(b.duration * 1000, config.crossfadeSeconds, config);
-      const plan = selected || {
-        style: options.mode === 'dj' ? 'crossfade' : options.mode,
-        out: out?.outStart ?? a.duration,
-        length: out ? out.outStop - out.outStart : 0,
-        inLength: incoming?.inStop || 0, input: 0, rate: 1,
-      };
+      const plan = selected || previewPlan(config, options, a.duration * 1000, b.duration * 1000);
       if (signal.aborted || preview !== owner || !same(snapshot, ot.mixQueue()) || ot.mixQueue().busy) throw signalError();
       owner.position = ot.position();
       if (ot.status() === 'playing') {
@@ -383,8 +442,10 @@
       ot.emit('mix-preview', { phase: 'playing' });
     } catch {
       if (preview !== owner) return;
+      owner.native = false;
+      const cancelled = owner.abort.signal.aborted;
       stopPreview(owner);
-      ot.emit('mix-preview', { phase: 'error', message: 'Не удалось получить звук обоих треков для предпрослушивания.' });
+      if (!cancelled) ot.emit('mix-preview', { phase: 'error', message: errorMessage });
     }
   };
   ot.stopTransitionPreview = () => stopPreview();
@@ -396,12 +457,28 @@
     previewOptions = key;
   });
   ot.on('tick', () => {
-    if (preview && (!same(preview.snapshot, ot.mixQueue()) || (preview.timer && ot.status() === 'playing'))) stopPreview(preview, false);
+    if (preview && !preview.native && (!same(preview.snapshot, ot.mixQueue()) || (preview.timer && ot.status() === 'playing'))) stopPreview(preview, false);
   });
   ot.mixDiagnostics = () => ({
     mode: settings(ot.config).mode,
     analysed: profiles.size,
     plan: automatic?.plan || null,
+    strategy: automatic?.strategy || null,
+    liveSamples: live?.samples.length || 0,
     effect: effects?.style || null,
   });
+  ot.djStatusText = () => {
+    const queue = ot.mixQueue();
+    if (!queue.a || !queue.b || queue.a.id === queue.b.id) return 'Нужны два разных трека в очереди.';
+    if (automatic && same(automatic.snapshot, queue)) {
+      const seconds = Math.round(automatic.plan.out);
+      const at = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      const kind = automatic.strategy === 'live' ? 'по звуку текущего трека' : 'по анализу обоих треков';
+      return `Переход на ${at} · ${kind}`;
+    }
+    if (queue.busy) return 'Выполняется переход.';
+    if (queue.element?.paused) return 'Запусти воспроизведение для анализа.';
+    if (job && !live?.samples.length) return 'Анализирую звук…';
+    return 'Слушаю текущий трек. Если точку подобрать не удастся, сработает кроссфейд.';
+  };
 })();

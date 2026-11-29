@@ -51,6 +51,7 @@
   // ---------- что играет ----------
   const isPlaying = () => /playing/i.test(String(ot.status?.() || ''));
   ot.on('tick', () => {
+    if (ot.isNativeMixPreview?.()) return;
     const track = ot.track();
     window.overtone.reportPlaying({
       playing: isPlaying(),
@@ -83,7 +84,7 @@
       toast('Таймер сна: пауза');
       ot.emit('sleep');
     }
-    if (sleepAfterTrack && String(ot.track()?.id || '') !== sleepTrack) {
+    if (sleepAfterTrack && !ot.isNativeMixPreview?.() && String(ot.track()?.id || '') !== sleepTrack) {
       sleepAfterTrack = false;
       window.overtone.pause();
       toast('Таймер сна: пауза');

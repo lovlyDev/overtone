@@ -34,11 +34,13 @@
   let trackGainDb = 0;
   let agcDb = 0;
   let isSoundcloud = false;
+  let previewMuted = false;
 
   function build(context) {
     if (chains.has(context)) return;
     const own = (node) => Object.assign(node, { __otOwn: true });
     const transitionInput = own(context.createGain());
+    transitionInput.gain.value = previewMuted ? 0 : 1;
     const level = own(context.createGain());
     const bands = BANDS.map((frequency, index) => {
       const band = own(context.createBiquadFilter());
@@ -123,5 +125,9 @@
     return { data: best.chain.data, rms: best.rms, rate: best.chain.analyser.context.sampleRate };
   };
   ot.audio = { PRESETS, LOUDNESS, BANDS, chains };
+  ot.muteMixPreview = (muted) => {
+    previewMuted = muted;
+    for (const [context, chain] of chains) chain.transitionInput.gain.setTargetAtTime(muted ? 0 : 1, context.currentTime, 0.012);
+  };
   ot.on('config', apply);
 })();

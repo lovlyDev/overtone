@@ -33,6 +33,7 @@
     return Object.values(players || {}).find((player) => player?.currentAudioElement && player?.startTimeTracking);
   }
   let appliedTransition = null;
+  let nativePreview = null;
   const pairFades = new WeakMap();
   function setPairFade(pair, fields) {
     if (!pair?.getCrossParams) return;
@@ -68,10 +69,148 @@
     };
   };
   ot.mixTransport = (action) => mainPlayback()?.[action]?.();
+  ot.isNativeMixPreview = () => Boolean(nativePreview);
+  ot.playNativeMixPreview = async (snapshot, plan, signal, onPlaying, onRestoring) => {
+    const playback = mainPlayback(), queue = queueState(), player = mediaPlayers();
+    const value = (key) => unbox(queue?.[key]);
+    const originalIndex = value('index'), nextIndex = value('nextIndex'), order = value('order');
+    const initialStatus = ot.status();
+    if (nativePreview || !playback || !player || !snapshot.from || !snapshot.to ||
+      snapshot.a.id === snapshot.b.id || plan.length <= 0 || !Number.isInteger(originalIndex) ||
+      !Number.isInteger(nextIndex) || typeof playback.queueController?.moveBackward !== 'function' ||
+      musicPair(queue?.currentEntity) !== snapshot.from ||
+      musicPair(queue?.nextEntity) !== snapshot.to || !snapshot.from.getCrossParams?.() ||
+      !snapshot.to.getCrossParams?.() || !['playing', 'paused', 'idle', 'stopped'].includes(initialStatus)) {
+      throw new Error('Родной плеер ещё не готов к предпрослушиванию');
+    }
+    const originalFields = [pairFades.get(snapshot.from)?.fields, pairFades.get(snapshot.to)?.fields];
+    const initialPosition = ['playing', 'paused'].includes(initialStatus) && player.currentContextEntityPair === snapshot.from
+      ? snapshot.element?.currentTime ?? ot.position() : ot.position();
+    const start = Math.max(0, plan.out - Math.max(3, plan.input > 0 ? 4 : 3));
+    const nextDuration = snapshot.b.durationMs / 1000;
+    const incomingEnd = Math.min(nextDuration - 0.35, plan.input + (plan.inLength ?? plan.length) + 2.2);
+    const session = { manual: false, touched: false };
+    nativePreview = session;
+    const sameQueue = () => queueState() === queue && value('order') === order;
+    const current = () => musicPair(queue.currentEntity);
+    const ownsPosition = () => (value('index') === originalIndex && current() === snapshot.from) ||
+      (value('index') === nextIndex && current() === snapshot.to);
+    const mute = (muted) => ot.muteMixPreview?.(muted);
+    const sleep = () => new Promise((resolve) => setTimeout(resolve, 40));
+    const waitFor = async (predicate, timeout, restoring = false) => {
+      const until = performance.now() + timeout;
+      while (performance.now() < until) {
+        if ((!restoring && signal.aborted) || session.manual || !sameQueue()) return false;
+        if (predicate()) return true;
+        await sleep();
+      }
+      return false;
+    };
+    const transport = (event) => {
+      const seek = event.target?.closest?.('[data-test-id$="TIMECODE_SLIDER"],[data-test-id="PROGRESS_SLIDER"],[data-test-id="CHANGE_PROGRESS_SLIDER"]');
+      const control = event.type === 'click' && event.target?.closest?.('[data-test-id="NEXT_TRACK_BUTTON"],[data-test-id="PREV_TRACK_BUTTON"],[data-test-id="PREVIOUS_TRACK_BUTTON"],[data-test-id="PLAY_BUTTON"],[data-test-id="PAUSE_BUTTON"]');
+      if (seek || control) session.manual = true;
+    };
+    const actions = ['click', 'pointerdown', 'input'];
+    for (const action of actions) document.addEventListener(action, transport, true);
+    try {
+      if (signal.aborted) return;
+      mute(true);
+      session.touched = true;
+      setPairFade(snapshot.from, { outStart: plan.out, outStop: plan.out + plan.length });
+      setPairFade(snapshot.to, { inStart: plan.input, inStop: plan.input + (plan.inLength ?? plan.length), outStart: nextDuration + 1, outStop: nextDuration + 2 });
+      if (initialStatus === 'idle') {
+        await playback.setProgress(start);
+        if (!signal.aborted && !session.manual) await playback.play();
+      } else {
+        if (initialStatus === 'stopped') await playback.play();
+        await playback.setProgress(start);
+        if (!signal.aborted && !session.manual && initialStatus === 'paused') await playback.resume();
+      }
+      const reached = await waitFor(() => {
+        const element = unbox(player.currentAudioElement);
+        return current() === snapshot.from && player.currentContextEntityPair === snapshot.from && element &&
+          !element.paused && !element.seeking && element.readyState >= 2 && Math.abs(element.currentTime - start) < 1.15;
+      }, 14000);
+      if (!reached) {
+        if (signal.aborted || session.manual || !sameQueue()) return;
+        throw new Error('Не удалось подготовить точку перехода');
+      }
+      player.startTimeTracking(snapshot.from, snapshot.to);
+      const outgoingElement = unbox(player.currentAudioElement), outgoingSource = outgoingElement?.currentSrc;
+      mute(false);
+      onPlaying();
+      let lastPair, lastElement, lastTime, lastCheck;
+      const finished = await waitFor(() => {
+        if (!ownsPosition()) { session.manual = true; return true; }
+        const element = unbox(player.currentAudioElement);
+        const pair = current(), now = performance.now();
+        if (!ot.mixQueue().busy && element && element === lastElement && pair === lastPair && lastTime !== undefined && (element.seeking ||
+          Math.abs(element.currentTime - lastTime) > (now - lastCheck) / 1000 * 2 + 0.6)) {
+          session.manual = true;
+          return true;
+        }
+        if (ot.status() === 'paused' && element?.paused) { session.manual = true; return true; }
+        lastPair = pair; lastElement = element; lastTime = element?.currentTime; lastCheck = now;
+        return pair === snapshot.to && element?.readyState >= 2 && !element.paused && !element.seeking &&
+          (element !== outgoingElement || element.currentSrc !== outgoingSource) && element.currentTime >= incomingEnd;
+      }, 18000);
+      if (!finished && !signal.aborted && !session.manual && sameQueue()) throw new Error('Следующий трек не успел загрузиться');
+    } finally {
+      setPairFade(snapshot.from, originalFields[0]);
+      setPairFade(snapshot.to, originalFields[1]);
+      try {
+        if (session.touched && !session.manual && signal.reason !== 'manual' && sameQueue() && ownsPosition()) {
+          onRestoring();
+          mute(true);
+          // Кнопка «Назад» после нескольких секунд запускает этот же трек с начала.
+          // Метод очереди возвращает именно предыдущий элемент и сохраняет перемешивание.
+          const returning = current() === snapshot.to;
+          const previousElement = unbox(player.currentAudioElement), previousSource = previousElement?.currentSrc;
+          if (returning) await playback.queueController.moveBackward();
+          const restored = await waitFor(() => {
+            if (current() !== snapshot.from) return false;
+            if (!returning && ot.status() === 'idle') return true;
+            const element = unbox(player.currentAudioElement);
+            const status = unbox(playback.mediaController?.state?.status) || ot.status();
+            return ['playing', 'paused'].includes(status) && !playback.mediaController?.isPendingBurstDebounce &&
+              player.currentContextEntityPair === snapshot.from && element?.readyState >= 2 && !element.seeking &&
+              (!returning || element !== previousElement || element.currentSrc !== previousSource);
+          }, 9000, true);
+          if (restored) {
+            const position = Number.isFinite(initialPosition) ? initialPosition : 0;
+            if (initialStatus !== 'playing' && ot.status() !== 'idle') {
+              await playback.pause();
+              await waitFor(() => Boolean(unbox(player.currentAudioElement)?.paused), 1000, true);
+            }
+            if (session.manual || !sameQueue()) return;
+            await playback.setProgress(position);
+            const atPosition = await waitFor(() => {
+              if (ot.status() === 'idle') return Math.abs(ot.position() - position) < 0.4;
+              const element = unbox(player.currentAudioElement);
+              return element && !element.seeking && Math.abs(element.currentTime - position) < 0.4;
+            }, 2600, true);
+            if (!session.manual && sameQueue()) {
+              if (initialStatus === 'playing' && ot.status() === 'paused') await playback.resume();
+              else if (initialStatus !== 'playing') await playback.pause();
+              if (!atPosition) throw new Error('Не удалось восстановить исходную позицию');
+            }
+          } else if (!session.manual && sameQueue()) {
+            if (initialStatus !== 'playing') await playback.pause();
+            throw new Error('Не удалось восстановить исходную позицию');
+          }
+        }
+      } finally {
+        for (const action of actions) document.removeEventListener(action, transport, true);
+        mute(false);
+        nativePreview = null;
+      }
+    }
+  };
   ot.applyMixPlan = (snapshot, plan) => {
     const { from, to } = snapshot;
     const queue = queueState(), player = mediaPlayers(), previous = appliedTransition;
-    if (musicPair(queue?.currentEntity) !== from || musicPair(queue?.nextEntity) !== to || ot.mixQueue().busy) return false;
+    if (nativePreview || musicPair(queue?.currentEntity) !== from || musicPair(queue?.nextEntity) !== to || ot.mixQueue().busy) return false;
     if (plan && (!from || !to || ot.position() >= plan.out - 1.2)) return false;
     if (previous) {
       setPairFade(previous.from, null);
@@ -112,6 +251,7 @@
     patch(queue.currentEntity); patch(queue.nextEntity); patch(queue.prevEntity);
   }
   function syncCrossfade() {
+    if (nativePreview) return;
     if (!crossfadeController || !playbackController) {
       for (const selector of ANCHORS) {
         let fiber = document.querySelector(selector);

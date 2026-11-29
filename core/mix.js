@@ -225,6 +225,59 @@ function plan(a, b, options, random = Math.random) {
   return varied[Math.min(varied.length - 1, Math.floor(random() * varied.length))] || choices[0];
 }
 
+// Оценка ритма по уже прозвучавшему участку. Следующий поток при этом не скачивается.
+function livePlan(samples, time, duration, options, random = Math.random) {
+  if (options.mode !== 'dj' || !Number.isFinite(time) || !Number.isFinite(duration) || samples.length < 80) return null;
+  const start = samples[0].time;
+  const span = samples.at(-1).time - start;
+  if (span < 5.5 || time - samples.at(-1).time > 0.35) return null;
+  const limit = options.position === 'end' ? Math.max(duration * options.minimum, duration - 19) : duration * options.minimum;
+  if (time + 5 < limit) return null;
+  const level = samples.map((point) => point.level);
+  const average = mean(level, 0, level.length);
+  if (average < 0.00000005) return null;
+  // Интерполяция учитывает неровные интервалы таймера в свёрнутом окне.
+  const count = Math.floor(span / HOP);
+  const bass = new Float32Array(count), onset = new Float32Array(count);
+  let index = 0;
+  for (let i = 0; i < count; i++) {
+    const at = start + i * HOP;
+    while (index + 1 < samples.length - 1 && samples[index + 1].time < at) index++;
+    const a = samples[index], b = samples[index + 1], interval = b.time - a.time;
+    if (interval > 0.23 || interval <= 0) return null;
+    const fraction = (at - a.time) / interval;
+    const low = a.low + (b.low - a.low) * fraction;
+    bass[i] = Math.log1p(low / Math.max(average, 1e-7));
+    if (i >= 2) onset[i] = Math.max(0, bass[i] - bass[i - 2]);
+  }
+  const beat = rhythm(onset, bass);
+  const reliable = beat.confidence >= 0.13 && beat.period > 0;
+  const tail = mean(level, level.length - 15, level.length);
+  const style = options.echo ? 'echo' : reliable && options.bass ? 'bass' : 'crossfade';
+  const bars = options.bars || 1;
+  const length = style === 'echo' ? Math.min(options.length, 1.6) : reliable
+    ? clamp(bars * 4 * beat.period, 0.65, Math.min(options.length, 8)) : Math.min(options.length, 2.5);
+  const earliest = Math.max(time + 2.3, limit + 0.1);
+  const latest = Math.min(duration - Math.max(length + 0.15, options.length + 0.35), time + 13);
+  if (latest < earliest) return null;
+  const target = options.position === 'end' ? Math.max(earliest, latest - 1.1) : earliest;
+  let out = target;
+  if (reliable) {
+    const section = beat.sections.at(-1);
+    const phrase = beat.period * 4;
+    const phase = start + section.offset + section.bar * beat.period;
+    const candidates = [];
+    for (let n = Math.ceil((earliest - phase) / phrase); phase + n * phrase <= latest; n++) candidates.push(phase + n * phrase);
+    if (candidates.length) out = options.position === 'random'
+      ? candidates[Math.min(candidates.length - 1, Math.floor(random() * candidates.length))]
+      : candidates.reduce((best, point) => Math.abs(point - target) < Math.abs(best - target) ? point : best);
+  } else if (tail > average * 1.15 && latest - earliest > 2.8) {
+    // При неопределённом ритме дождёмся спада энергии или конца доступного окна.
+    return null;
+  }
+  return { out, input: 0, length, rate: 1, style };
+}
+
 const analysisSource = [clamp, mean, rhythm, analyse].map((fn, i) => i < 2 ? `const ${fn.name} = ${fn};` : fn.toString()).join('\n');
 const browserSource = `(() => {
   const HOP = ${HOP};
@@ -232,7 +285,8 @@ const browserSource = `(() => {
   ${measure.toString()}
   ${points.toString()}
   ${plan.toString()}
+  ${livePlan.toString()}
   const worker = ${JSON.stringify(`const HOP = ${HOP};\n${analysisSource}\nonmessage = async ({data}) => { try { postMessage(await analyse(data.channels, data.rate)); } catch { postMessage(null); } };`)};
-  window.__otMix = { analyse, plan, worker };
+  window.__otMix = { analyse, plan, livePlan, worker };
 })()`;
-module.exports = { analyse, plan, browserSource };
+module.exports = { analyse, plan, livePlan, browserSource };

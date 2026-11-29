@@ -5,7 +5,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { analyse, plan, browserSource } = require('../core/mix');
+const { analyse, plan, livePlan, browserSource } = require('../core/mix');
 const { settings, parameters } = require('../core/fade');
 
 function clicks(bpm, duration) {
@@ -50,5 +50,21 @@ function clicks(bpm, duration) {
   const browserBlend = context.window.__otMix.plan(a, b, options);
   assert.equal(browserBlend.out, blend.out);
   assert.equal(browserBlend.rate, blend.rate);
+  const timestamps = Array.from({ length: 310 }, (_, i) => 99 + i * 0.04);
+  const live = timestamps.map((time) => {
+    const transient = Math.exp(-((time - 99 + 0.01) % 0.5) * 25);
+    return { time, low: transient * 0.45, level: 0.1 + transient * 0.52 };
+  });
+  const now = live.at(-1).time;
+  const liveOptions = settings({ transitionMode: 'dj', djPosition: 'end', djFallbackSeconds: 4 });
+  const protectedMix = livePlan(live, now, 127, liveOptions);
+  assert.ok(protectedMix.out > now + 2 && protectedMix.out < 123);
+  assert.equal(protectedMix.style, 'echo');
+  assert.equal(protectedMix.input, 0, 'недоступное вступление не обрезаем');
+  assert.equal(protectedMix.rate, 1, 'без анализа следующего трека темп не меняем');
+  assert.deepEqual(context.window.__otMix.livePlan(live, now, 127, liveOptions).out, protectedMix.out);
+  assert.equal(livePlan(live, now + 1, 127, liveOptions), null, 'устаревший отрезок после перемотки не используем');
+  assert.equal(livePlan(live, now, 200, liveOptions), null, 'переход под конец не начинается в середине трека');
+  assert.equal(livePlan(live.map(({ time }) => ({ time, low: 0, level: 0 })), now, 127, liveOptions), null);
   console.log('Авто-DJ: анализ темпа, выбор фразы, случайный стык, границы и обрезка тишины — в порядке');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

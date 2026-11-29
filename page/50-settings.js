@@ -100,11 +100,21 @@
     const button = panel?.querySelector('[data-mix-preview]');
     if (!button) return;
     const active = previewState.phase === 'loading' || previewState.phase === 'playing';
+    button.disabled = previewState.phase === 'restoring';
     button.textContent = active ? previewState.phase === 'loading' ? 'Отменить загрузку' : 'Остановить' : 'Прослушать переход';
     const status = panel.querySelector('[data-mix-status]');
-    status.textContent = previewState.message || (previewState.phase === 'loading' ? 'Подготавливаю оба трека…' : '');
+    status.textContent = previewState.message || (previewState.phase === 'loading' ? 'Подготавливаю оба трека…'
+      : previewState.phase === 'restoring' ? 'Возвращаю позицию…'
+      : previewState.fallback ? 'Играет запасной кроссфейд. Авто-DJ ещё подбирает точки.' : '');
   }
   ot.on('mix-preview', (state) => { previewState = state; updatePreview(); });
+  const updateDjStatus = () => {
+    const status = panel?.querySelector('[data-dj-status]');
+    if (!status) return;
+    const text = ot.djStatusText?.() || 'Подготавливаю Авто-DJ…';
+    if (status.textContent !== text) status.textContent = text;
+  };
+  ot.on('tick', updateDjStatus);
 
   function transitions() {
     const mode = transitionMode();
@@ -125,7 +135,10 @@
       }
     }
     if (mode === 'dj') {
-      rows.push(row('Момент перехода', 'Диджей анализирует текущий и следующий трек.', select('djPosition', [
+      const status = el('div', { className: 'ot-row-text', role: 'status' }, [el('span', { textContent: '' })]);
+      status.firstElementChild.dataset.djStatus = '';
+      rows.push(row('Авто-DJ', '', status));
+      rows.push(row('Момент перехода', 'Авто-DJ подстраивается под музыку, пока играет текущий трек.', select('djPosition', [
         ['end', 'Под конец'], ['best', 'Лучший момент'], ['random', 'Случайный удачный'],
       ])));
       if (ot.config.djPosition !== 'end') rows.push(row('Доигрывать не меньше', '', select('djMinPercent', [30, 50, 60, 75, 85, 95].map((n) => [n, `${n}% трека`]))));
@@ -435,6 +448,7 @@
     body.scrollTop = scroll;
     panel = next;
     updatePreview();
+    updateDjStatus();
     if (focusedSetting) next.querySelector(`[data-setting="${focusedSetting}"]`)?.focus({ preventScroll: true });
     renderedLastfm = JSON.stringify(ot.config.lastfm || {});
     renderedTransitions = transitionLayout();
@@ -469,6 +483,7 @@
         body.scrollTop = scroll;
         renderedTransitions = transitionLayout();
         updatePreview();
+        updateDjStatus();
       }
       for (const control of panel.querySelectorAll('[data-setting]')) {
         const name = control.dataset.setting;
