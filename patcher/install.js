@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const asar = require('./asar');
+const crypto = require('crypto');
 
 const NAME = 'Overtone';
 const BOOT = 'overtone-boot.js';
@@ -212,11 +213,23 @@ function deploy(source) {
 async function ytdlp(force = false) {
   const target = path.join(DATA, 'bin', 'yt-dlp.exe');
   if (!force && fs.existsSync(target)) return target;
-  const response = await fetch('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe');
+  const release = await fetch('https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest');
+  if (!release.ok) throw new Error(`Не удалось проверить версию yt-dlp: GitHub ответил ${release.status}`);
+  const { tag_name: tag, assets } = await release.json();
+  const digest = assets?.find((asset) => asset.name === 'yt-dlp.exe')?.digest;
+  if (!/^[\w.-]+$/.test(tag) || !/^sha256:[a-f0-9]{64}$/.test(digest)) throw new Error('У релиза yt-dlp нет контрольной суммы');
+  const response = await fetch(`https://github.com/yt-dlp/yt-dlp/releases/download/${tag}/yt-dlp.exe`);
   if (!response.ok) throw new Error(`Не удалось скачать yt-dlp: GitHub ответил ${response.status}`);
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(`${target}.new`, Buffer.from(await response.arrayBuffer()));
-  fs.renameSync(`${target}.new`, target);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if ('sha256:' + crypto.createHash('sha256').update(bytes).digest('hex') !== digest) throw new Error('Файл yt-dlp повреждён');
+  const temp = `${target}.${crypto.randomUUID()}.new`;
+  try {
+    fs.writeFileSync(temp, bytes, { flag: 'wx' });
+    fs.renameSync(temp, target);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
   return target;
 }
 

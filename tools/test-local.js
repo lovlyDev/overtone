@@ -30,7 +30,9 @@ function flac(){const stream=Buffer.alloc(34);stream.writeUInt16BE(4096,0);strea
  const head=await fetch(url,{method:'HEAD'});assert.equal(head.status,200);assert.equal((await head.arrayBuffer()).byteLength,0);
  assert.equal((await fetch(url,{headers:{range:'bytes=9999-'}})).status,416);
  assert.equal((await fetch(url,{headers:{origin:'https://foreign.test'}})).status,403);
- assert.equal((await fetch(url.replace(track.id,'7100000000000'))).status,404);
+ assert.equal((await fetch(url.split('?')[0])).status,403);
+ assert.equal((await fetch(url.replace(track.id,'7100000000000'))).status,403);
+ assert.equal((await fetch(media.localUrl('7100000000000'))).status,404);
  await fsp.unlink(file);await assert.rejects(restored.file(track.id));assert.equal((await fetch(url)).status,404);
  const p=fade.parameters(12000,12);assert.equal(p.inStop,3);assert.equal(p.outStart,9);assert.equal(fade.parameters(1000,5),undefined);assert.equal(fade.parameters(10000,NaN),undefined);
  const cards=[{id:'1',durationMs:10000,type:'music'},{id:'2',durationMs:10000,type:'podcast'}];const patched=fade.cards(cards,2);assert.equal(patched[0].fade.inStop,2);assert.equal(cards[0].fade,undefined);assert.equal(patched[1],cards[1]);

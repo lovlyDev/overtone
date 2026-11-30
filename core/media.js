@@ -7,20 +7,25 @@
 // Слушает только 127.0.0.1, отдаёт только файлы из кеша, умеет Range (перемотка).
 const fs = require('fs');
 const http = require('http');
+const crypto = require('crypto');
 
 module.exports = function createMedia({ soundcloud, local }) {
   let port = 0;
-  const APP = /^music-application:\/\//;
+  const secret = crypto.randomBytes(32);
+  const signature = (route) => crypto.createHmac('sha256', secret).update(route).digest('hex');
+  const address = (route) => `http://127.0.0.1:${port}${route}?key=${signature(route)}`;
 
   const server = http.createServer(async (request, response) => {
     const { origin } = request.headers;
-    if (origin && !APP.test(origin)) return response.writeHead(403).end();
+    if (origin && origin !== 'music-application://desktop') return response.writeHead(403).end();
     const cors = origin
       ? { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'range', 'access-control-expose-headers': 'content-length, content-range, accept-ranges', vary: 'origin' }
       : {};
+    const url = URL.parse(request.url, 'http://localhost');
+    if (!url || request.headers.host !== `127.0.0.1:${port}` || url.searchParams.get('key') !== signature(url.pathname)) return response.writeHead(403).end();
     if (request.method === 'OPTIONS') return response.writeHead(204, cors).end();
     if (!['GET', 'HEAD'].includes(request.method)) return response.writeHead(405, { ...cors, allow: 'GET, HEAD, OPTIONS' }).end();
-    const route = new URL(request.url || '/', 'http://localhost').pathname;
+    const route = url.pathname;
     const scId = /^\/sc\/(\d+)\.m4a$/.exec(route)?.[1];
     const localId = /^\/local\/(71\d{11})\.(mp3|flac)$/.exec(route)?.[1];
     const coverId = /^\/artwork\/(71\d{11})$/.exec(route)?.[1];
@@ -59,9 +64,9 @@ module.exports = function createMedia({ soundcloud, local }) {
   });
 
   return {
-    url: (id) => `http://127.0.0.1:${port}/sc/${id}.m4a`,
-    localUrl: (id) => `http://127.0.0.1:${port}/local/${id}.${local?.track(id)?.codec === 'flac' ? 'flac' : 'mp3'}`,
-    coverUrl: (id) => `http://127.0.0.1:${port}/artwork/${id}`,
+    url: (id) => address(`/sc/${id}.m4a`),
+    localUrl: (id) => address(`/local/${id}.${local?.track(id)?.codec === 'flac' ? 'flac' : 'mp3'}`),
+    coverUrl: (id) => address(`/artwork/${id}`),
     close: () => new Promise((resolve) => server.close(resolve)),
     ready: new Promise((resolve) => { if (port) resolve(); else server.once('listening', resolve); }),
   };

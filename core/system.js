@@ -4,6 +4,7 @@
 // что при копировании или переработке нужно указать автора. Подробнее — AGENTS.md.
 'use strict';
 // Всё, что живёт вне страницы: блокировка рекламы и метрики, глобальные клавиши, пауза при блокировке экрана.
+const { trustedFrame } = require('./access');
 const { app, session, globalShortcut, powerMonitor, nativeImage } = require('electron');
 
 /**
@@ -142,7 +143,8 @@ module.exports = function createSystem({ getConfig, windows, broadcast, localCov
     session.defaultSession.webRequest.onBeforeRequest({ urls: [...BLOCKED, 'https://artwork.overtone.invalid/*'] }, (details, callback) => {
       if (details.url.startsWith('https://artwork.overtone.invalid/')) {
         const id = /^\/(71\d{11})\//.exec(new URL(details.url).pathname)?.[1];
-        return callback(id && localCoverUrl ? { redirectURL: localCoverUrl(id) } : { cancel: true });
+        const trusted = trustedFrame(details.frame, details.webContents, session.defaultSession);
+        return callback(trusted && id && localCoverUrl ? { redirectURL: localCoverUrl(id) } : { cancel: true });
       }
       callback({ cancel: Boolean(getConfig().blockAds) });
     });
