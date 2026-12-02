@@ -192,24 +192,20 @@ html[data-ot-video='on'] [data-test-id='FULLSCREEN_PLAYER_MODAL'] :is(
   color: #ff8a7a;
   font-size: 12px;
 }
-/* Кнопка живёт в боковой панели под логотипом: в полосе заголовка окно перехватывает клики. */
-#ot-button {
-  position: absolute;
-  top: 58px;
-  left: 64px;
-  z-index: 5;
-  height: 20px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ym-controls-color-primary-default-enabled, #ff0);
-  color: #000;
-  font: 700 11px var(--ym-font-text);
+/* Кнопки действий используют размеры и отступы соседних строк навигации. */
+:where(#ot-button, #ot-sc-nav) > button {
+  border: none;
+  background-color: transparent;
+  inline-size: 100%;
+  font: inherit;
+  text-align: start;
   cursor: pointer;
   -webkit-app-region: no-drag;
-  transition: transform 0.15s;
 }
-#ot-button:hover { transform: scale(1.06); }
+.ot-sidebar-icon { display: block; inline-size: 24px; block-size: 24px; }
+#ot-button .ot-sidebar-icon, #ot-button > button[data-active='true'] {
+  color: var(--ym-controls-color-primary-default-enabled, #ff0);
+}
 #ot-settings {
   position: fixed;
   left: 228px;
@@ -340,7 +336,7 @@ html[data-ot-video='on'] [data-test-id='FULLSCREEN_PLAYER_MODAL'] :is(
 #ot-local-toolbar button:disabled { opacity: 0.5; cursor: wait; }
 .ot-local-remove { border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; width: 32px; height: 32px; flex: none; opacity: 0.55; font-size: 22px; }
 .ot-local-remove:hover { opacity: 1; background: rgb(128 128 128 / 0.16); }
-#ot-local-nav a[aria-current='page'] { color: var(--ym-controls-color-primary-default-enabled); }
+#ot-local-nav[aria-current='page'] a { color: var(--ym-controls-color-primary-default-enabled); }
 #ot-sc-notice {
   position: fixed;
   z-index: 750;
@@ -356,10 +352,7 @@ html[data-ot-video='on'] [data-test-id='FULLSCREEN_PLAYER_MODAL'] :is(
   font: 14px var(--ym-font-text);
   pointer-events: none;
 }
-.ot-sc-navicon { display: inline-flex; width: 24px; height: 24px; }
-.ot-sc-navicon svg { width: 100%; height: 100%; }
-#ot-sc-nav a { cursor: pointer; }
-#ot-sc-nav[data-active='true'] a { color: #ff8800; }
+#ot-sc-nav[aria-current='page'] :is(button, svg) { color: #ff8800; }
 .ot-sc-badge { display: inline-block; margin-inline-start: 6px; color: #ff8800; font-size: 10px; font-weight: 700; vertical-align: middle; }
 #ot-sc-pop {
   position: fixed;
@@ -505,25 +498,29 @@ html[data-ot-light='true'] [data-test-id='FULLSCREEN_PLAYER_MODAL'] [class*='Syn
 }
 
 /* ---------- Плашка версии мода ---------- */
+[class*='MainPage_betaSlot']:has(> #ot-version) {
+  display: flex;
+  align-items: center;
+  gap: var(--ym-spacer-size-xs, 8px);
+}
 #ot-version {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 6px;
-  height: 32px;
-  margin-inline-start: 8px;
-  padding: 0 12px 0 10px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ym-controls-color-secondary-default-enabled);
-  color: var(--ym-controls-color-secondary-text-enabled_variant);
-  font: 500 13px var(--ym-font-text);
+  position: relative;
+  overflow: hidden;
+  white-space: nowrap;
   cursor: pointer;
-  vertical-align: middle;
-  transition: background 0.2s;
 }
-#ot-version:hover { background: var(--ym-controls-color-secondary-default-hovered, var(--ym-surface-color-primary-enabled-list)); }
-#ot-version i { display: inline-flex; width: 14px; height: 14px; color: #ffb800; }
+#ot-version i { display: inline-flex; width: 14px; height: 14px; flex-shrink: 0; color: #ffb800; }
 #ot-version i svg { width: 100%; height: 100%; }
+#ot-version .ot-version-ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--ym-controls-color-secondary-default-pressed);
+  pointer-events: none;
+}
 #ot-version[data-update='true'] { box-shadow: inset 0 0 0 1.5px #ffb800; }
 #ot-version[data-update='true']::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #ffb800; }
 
@@ -677,7 +674,6 @@ html:is([data-ot-theme='glass'], [data-ot-theme='mica'], [data-ot-theme='acrylic
 }
 #ot-page .ot-row-text b { font-weight: 500; font-size: 15px; }
 #ot-page .ot-row-text span { font-size: 13px; max-width: 420px; }
-#ot-button[data-active='true'] { box-shadow: 0 0 0 2px rgb(255 255 255 / 0.5); }
 .ot-state { display: block; margin: -6px 0 6px; color: var(--ym-controls-color-primary-text-enabled); font-size: 12px; }
 .ot-state[data-ok='true'] { color: #4cd964; }
 

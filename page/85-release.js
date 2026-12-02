@@ -12,6 +12,7 @@
   const bridge = window.overtone.release;
   let info = null;
   let pill = null;
+  let versionLabel = null;
   let modal = null;
 
   const clean = (error) => String(error?.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -26,7 +27,7 @@
 
   function paintPill() {
     if (!pill || !info) return;
-    pill.querySelector('span').textContent = `Overtone ${info.version}`;
+    versionLabel.textContent = `Overtone ${info.version}`;
     pill.dataset.update = String(Boolean(info.updateAvailable));
     pill.title = info.updateAvailable ? `Доступна версия ${info.latest.version}` : 'Что нового в моде?';
   }
@@ -94,26 +95,48 @@
   }
   ot.openNotes = open;
 
+  function press(event) {
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const { left, top, width, height } = pill.getBoundingClientRect();
+      const x = event.detail ? event.clientX - left : width / 2;
+      const y = event.detail ? event.clientY - top : height / 2;
+      const diameter = 2 * Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
+      const ripple = el('span', { className: 'ot-version-ripple', ariaHidden: 'true' });
+      Object.assign(ripple.style, {
+        left: `${x - diameter / 2}px`, top: `${y - diameter / 2}px`,
+        width: `${diameter}px`, height: `${diameter}px`,
+      });
+      pill.querySelector('.ot-version-ripple')?.remove();
+      pill.prepend(ripple);
+      ripple.animate([{ transform: 'scale(0)', opacity: 1 }, { transform: 'scale(1)', opacity: 0 }], 600)
+        .finished.then(() => ripple.remove(), () => ripple.remove());
+    }
+    open();
+  }
+
   function place() {
     const anchor = document.querySelector('[data-test-id="RELEASE_NOTES_BUTTON"]');
+    if (!anchor || !info) {
+      pill?.remove();
+      return;
+    }
     if (!pill) {
-      pill = el('button', { type: 'button', id: 'ot-version' }, [el('i'), el('span')]);
+      versionLabel = el('span');
+      pill = el('button', { type: 'button', id: 'ot-version' }, [el('i', { ariaHidden: 'true' }), versionLabel]);
       // Знак Overtone: основной тон и обертон над ним (assets/logo).
       pill.querySelector('i').innerHTML = MARK;
-      pill.addEventListener('click', open);
+      pill.addEventListener('click', press);
       paintPill();
     }
-    // Как и родная кнопка релизов — только на главной: там, где есть она.
-    if (anchor) {
-      if (pill.previousElementSibling !== anchor) anchor.after(pill);
-    } else if (pill.isConnected) {
-      pill.remove();
-    }
+    if (pill.className !== anchor.className) pill.className = anchor.className;
+    const labelClass = anchor.firstElementChild?.className || '';
+    if (versionLabel.className !== labelClass) versionLabel.className = labelClass;
+    if (pill.previousElementSibling !== anchor) anchor.after(pill);
   }
 
   document.addEventListener('keydown', (event) => event.key === 'Escape' && modal && close());
   ot.on('tick', place);
-  refresh(false);
+  refresh(false).then(place);
   // Раз в шесть часов главный процесс всё равно спросит GitHub; здесь просто обновляем вид.
   setInterval(() => refresh(false), 30 * 60 * 1000);
 })();
