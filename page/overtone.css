@@ -104,25 +104,47 @@ html[data-ot-theme='glass'] { --ot-content: 0.26; --ot-panel: 0.3; --ot-popover:
 
 html[data-ot-theme='glass'] {
   --ot-glass: rgb(30 30 34 / 0.34);
-  --ot-glass-dense: rgb(22 22 26 / 0.72);
-  --ot-glass-sheen: rgb(255 255 255 / 0.1);
-  --ot-glass-edge: rgb(255 255 255 / 0.2);
+  --ot-glass-dense: rgb(22 22 26 / 0.60);
 }
 html[data-ot-theme='glass'].ym-light-theme,
 html[data-ot-theme='glass']:has(.ym-light-theme) {
   --ot-glass: rgb(255 255 255 / 0.38);
-  --ot-glass-dense: rgb(250 250 252 / 0.74);
-  --ot-glass-sheen: rgb(255 255 255 / 0.5);
-  --ot-glass-edge: rgb(255 255 255 / 0.7);
+  --ot-glass-dense: rgb(250 250 252 / 0.62);
 }
-/* Преломляющее стекло: только панели, под которыми лежит фон, а не текст.
-   Список совпадает с SELECTOR в 30-glass.js. Глубину даёт мягкая тень, без обводки по периметру. */
-html[data-ot-theme='glass'] :is([class*='PlayerBar_root']:not([class*='VibePlayerBar_root']), [class*='NavbarDesktop_root']) {
+/* Прозрачная середина и преломление по краям. */
+html[data-ot-theme='glass'] [data-ot-glass-surface] {
+  --ot-glass-filter: initial;
+  --ot-glass-fill: var(--ot-glass);
+  -webkit-backdrop-filter: var(--ot-glass-filter, none) !important;
+  backdrop-filter: var(--ot-glass-filter, none) !important;
+}
+html[data-ot-theme='glass'] :is([data-ot-glass-surface='panel'], [data-ot-glass-surface='floating']) {
+  background-color: var(--ot-glass-fill, var(--ot-glass)) !important;
+}
+html[data-ot-theme='glass'] :is([data-ot-glass-surface='panel'], [data-ot-glass-surface='floating']):not(:focus-visible) {
+  box-shadow: 0 16px 48px -16px rgb(0 0 0 / 0.42) !important;
+}
+html[data-ot-theme='glass'] [data-ot-glass-surface='panel']:is([class*='PlayerBar_root'], [class*='NavbarDesktop_root']) {
   border-radius: 24px;
-  background: linear-gradient(135deg, var(--ot-glass-sheen), transparent 45%), var(--ot-glass) !important;
-  -webkit-backdrop-filter: var(--ot-glass-filter, blur(6px)) saturate(170%) !important;
-  backdrop-filter: var(--ot-glass-filter, blur(6px)) saturate(170%) !important;
-  box-shadow: 0 16px 48px -20px rgb(0 0 0 / 0.4) !important;
+  background: var(--ot-glass) !important;
+}
+/* Отдельный слой сохраняет координаты fixed-потомков и даёт вложенным вкладкам видеть общий фон. */
+:where(html[data-ot-theme='glass'] [data-ot-glass-surface='panel'][class*='NavbarDesktop_root__']) {
+  position: relative;
+}
+html[data-ot-theme='glass'] [data-ot-glass-surface='panel']:is([class*='Content_main__'], [class*='NavbarDesktop_root__']) {
+  isolation: isolate;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-ot-theme='glass']:not([data-ot-lite='on']) [data-ot-glass-surface='panel']:is([class*='Content_main__'], [class*='NavbarDesktop_root__'])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  backdrop-filter: var(--ot-glass-filter, none);
 }
 /* В «Моей волне» кнопки уже лежат поверх фона: общая подложка вокруг них не нужна. */
 html[data-ot-theme='glass'] [class*='VibePlayerBar_root'] {
@@ -131,15 +153,11 @@ html[data-ot-theme='glass'] [class*='VibePlayerBar_root'] {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
-/* Матовое стекло: всё, что всплывает поверх текста. Сильное размытие, иначе буквы снизу мешают читать. */
-html[data-ot-theme='glass'] :is(
-  [class*='PopoverWithActions_root'], [class*='ContextMenu_root'], [class*='Dropdown_container'],
-  #ot-settings, .ot-menu
-) {
-  background: linear-gradient(135deg, var(--ot-glass-sheen), transparent 45%), var(--ot-glass-dense) !important;
-  -webkit-backdrop-filter: blur(32px) saturate(170%) !important;
-  backdrop-filter: blur(32px) saturate(170%) !important;
-  box-shadow: 0 16px 48px -16px rgb(0 0 0 / 0.4) !important;
+html[data-ot-theme='glass'] [data-ot-glass-surface='floating'] {
+  --ot-glass-fill: var(--ot-glass-dense);
+}
+html[data-ot-theme='glass'] [data-ot-glass-surface='floating']:is(#ot-notes, #ot-sc-pop, #ot-page, #ot-health, .ot-menu) {
+  background: var(--ot-glass-fill) !important;
 }
 
 /* ---------- Видео трека ---------- */
@@ -370,11 +388,6 @@ html[data-ot-video='on'] [data-test-id='FULLSCREEN_PLAYER_MODAL'] :is(
   box-shadow: 0 16px 48px var(--ym-shadow-modal-xl), inset 0 0 0 1px var(--ym-outline-color-primary-disabled);
   animation: ot-pop 0.14s ease-out;
 }
-html[data-ot-theme='glass'] #ot-sc-pop {
-  background: linear-gradient(135deg, var(--ot-glass-sheen), transparent 45%), var(--ot-glass-dense);
-  -webkit-backdrop-filter: blur(32px) saturate(170%);
-  backdrop-filter: blur(32px) saturate(170%);
-}
 #ot-sc-pop input {
   width: 100%;
   height: 40px;
@@ -532,9 +545,10 @@ html[data-ot-light='true'] [data-test-id='FULLSCREEN_PLAYER_MODAL'] [class*='Syn
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--ym-background-color-primary-enabled-overlay, rgb(0 0 0 / 0.5));
-  animation: ot-fade 0.18s ease-out;
+  background-color: var(--ym-background-color-primary-enabled-overlay, rgb(0 0 0 / 0.5));
+  animation: ot-notes-dim 0.18s ease-out;
 }
+@keyframes ot-notes-dim { from { background-color: transparent; } }
 #ot-notes {
   display: flex;
   flex-direction: column;
@@ -637,7 +651,7 @@ html[data-ot-light='true'] [data-test-id='FULLSCREEN_PLAYER_MODAL'] [class*='Syn
   overflow: hidden;
   animation: ot-fade .2s ease-out;
 }
-html:is([data-ot-theme='glass'], [data-ot-theme='mica'], [data-ot-theme='acrylic']) #ot-page {
+html:is([data-ot-theme='mica'], [data-ot-theme='acrylic']) #ot-page {
   background: rgb(var(--ot-tint) / 0.96);
   -webkit-backdrop-filter: blur(40px);
   backdrop-filter: blur(40px);
@@ -693,9 +707,16 @@ html[data-ot-lite='on'] [class*='FullscreenPlayerDesktopPoster_root'] { filter: 
 html[data-ot-lite='on'] [class*='SyncLyrics_content'] { -webkit-mask-image: none !important; mask-image: none !important; }
 html[data-ot-lite='on'] [class*='SyncLyricsLine_root'] { text-shadow: none !important; }
 html[data-ot-lite='on'] #ot-backdrop > div { filter: blur(24px) brightness(0.62); }
-html[data-ot-lite='on'] :is(#ot-settings, .ot-menu, #ot-page, [class*='PopoverWithActions_root'], [class*='ContextMenu_root'], [class*='Dropdown_container']) {
+html[data-ot-lite='on'] :is(
+  [class*='PlayerBar_root'], [class*='NavbarDesktop_root'], [class*='PopoverWithActions_root'],
+  [class*='ContextMenu_root'], [class*='Dropdown_container'],
+  #ot-settings:not(#ot-page #ot-settings), .ot-menu, #ot-page, #ot-sc-pop, #ot-notes, [data-ot-glass-surface]
+) {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+}
+html[data-ot-theme='glass'][data-ot-lite='on'] [data-ot-glass-surface='floating'] {
+  --ot-glass-fill: color-mix(in srgb, var(--ot-glass-dense), rgb(var(--ot-tint, 22 22 26)) 78%);
 }
 @media (prefers-reduced-motion: reduce) {
   [class*='FullscreenPlayerDesktopPoster_root'] { scale: 1 !important; animation: none !important; }
