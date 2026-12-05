@@ -41,9 +41,11 @@ jobs:
           curl -sSfL -A electron-builder -o latest.yml https://desktop.app.music.yandex.net/stable/latest.yml
           version=$(grep -m1 '^version:' latest.yml | awk '{print $2}' | tr -d "'\"\r")
           file=$(grep -m1 '^path:' latest.yml | awk '{print $2}' | tr -d "'\"\r")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          [[ "$file" =~ ^[A-Za-z0-9_.-]+\.exe$ ]] || exit 1
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "file=$file" >> "$GITHUB_OUTPUT"
-          tested=$(node -p "(require('./package.json').overtone.ymTested || []).includes('$version')")
+          tested=$(node -p "(require('./package.json').overtone.ymTested || []).includes(process.argv[1])" "$version")
           known=$(gh issue list --state all --search "in:title \"Яндекс Музыка $version\"" --json number --jq 'length')
           echo "Яндекс Музыка $version · в ymTested: $tested · issue: $known"
           if [ "${{ inputs.force }}" = "true" ] || { [ "$tested" = "false" ] && [ "$known" = "0" ]; }; then
@@ -57,8 +59,10 @@ jobs:
       - name: Скачать и распаковать
         if: steps.feed.outputs.run == 'true'
         shell: bash
+        env:
+          SETUP_FILE: ${{ steps.feed.outputs.file }}
         run: |
-          curl -sSfL -A electron-builder -o setup.exe "https://desktop.app.music.yandex.net/stable/${{ steps.feed.outputs.file }}"
+          curl -sSfL -A electron-builder -o setup.exe "https://desktop.app.music.yandex.net/stable/$SETUP_FILE"
           # Установщик NSIS: внутри архив app-64.7z с самим приложением.
           7z x -y -osetup setup.exe > /dev/null
           7z x -y -oapp "setup/\$PLUGINSDIR/app-64.7z" > /dev/null

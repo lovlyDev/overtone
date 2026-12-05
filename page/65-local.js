@@ -10,8 +10,14 @@
   const api = window.overtone.local;
   const UUID = '10ca1000-0000-4000-8000-000000000001';
   const address = () => `/playlists?playlistUuid=${state.uuid || UUID}`;
-  let nav = null, toolbar = null, state = {}, revision = 0;
+  let toolbar = null, state = {}, revision = 0;
   const ownPage = () => new URLSearchParams(location.search).get('playlistUuid')?.startsWith('10ca1000-0000-4000-8000-');
+  const link = ot.el('a', { href: address(), title: 'Локальная музыка' });
+  link.addEventListener('click', (event) => {
+    event.preventDefault();
+    window.next?.router?.push(address());
+  });
+  const nav = ot.addSidebarItem('ot-local-nav', link, 'Локальная музыка');
   function renderState() {
     const node = toolbar?.querySelector('[role=status]');
     if (node) node.textContent = state.running
@@ -51,21 +57,10 @@
       }
       remove.dataset.id = id;
     }
-    const list = document.querySelector('[class*="NavbarDesktop_navi"]');
-    if (list && !nav?.isConnected) {
-      const sample = document.querySelector('[data-test-id="NAVBAR_NAVIGATION_ITEM_CONCERTS"]')?.closest('li');
-      if (sample) {
-        nav = sample.cloneNode(true); nav.id = 'ot-local-nav';
-        const link = nav.querySelector('a');
-        link.href = address(); link.removeAttribute('data-test-id');
-        const label = nav.querySelector('span[title]');
-        if (label) { label.textContent = 'Локальная музыка'; label.title = 'Локальная музыка'; }
-        link.addEventListener('click', (event) => { event.preventDefault(); window.next?.router?.push(address()); });
-        list.append(nav);
-      }
-    }
-    if (ownPage()) nav?.querySelector('a')?.setAttribute('aria-current','page');
-    else nav?.querySelector('a')?.removeAttribute('aria-current');
+    const active = ownPage();
+    if (link.getAttribute('href') !== address()) link.setAttribute('href', address());
+    if (active && !nav.hasAttribute('aria-current')) nav.setAttribute('aria-current', 'page');
+    else if (!active && nav.hasAttribute('aria-current')) nav.removeAttribute('aria-current');
     if (!ownPage()) { toolbar?.remove(); toolbar = null; return; }
     const heading = document.querySelector('h1');
     if (!heading || toolbar?.isConnected) return;

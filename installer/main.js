@@ -285,11 +285,12 @@ function gui() {
   const token = crypto.randomBytes(16).toString('hex');
   let lastPing = Date.now();
   const server = http.createServer((request, response) => {
-    const url = new URL(request.url, 'http://127.0.0.1');
+    const url = URL.parse(request.url, 'http://127.0.0.1');
     const send = (status, body, type = 'application/json; charset=utf-8') => {
       response.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
       response.end(typeof body === 'string' ? body : JSON.stringify(body));
     };
+    if (!url) return send(400, {});
     if (url.pathname === '/') return url.searchParams.get('t') === token ? send(200, source.ui, 'text/html; charset=utf-8') : send(403, {});
     if (url.pathname.startsWith('/ym/')) {
       const name = url.pathname.slice(4);
@@ -309,10 +310,20 @@ function gui() {
     }
     // Всё остальное — только со страницы установщика: у чужих страниц нет ключа.
     if (request.headers['x-overtone'] !== token) return send(403, {});
-    let body = '';
-    request.on('data', (chunk) => (body += chunk));
+    const chunks = [];
+    let size = 0;
+    request.on('data', (chunk) => {
+      size += chunk.length;
+      if (size <= 4096) chunks.push(chunk);
+      else if (!response.writableEnded) send(413, {});
+    });
     request.on('end', () => {
-      const data = body ? JSON.parse(body) : {};
+      if (response.writableEnded) return;
+      let data;
+      try {
+        data = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return send(400, {});
+      } catch { return send(400, {}); }
       lastPing = Date.now();
       switch (url.pathname) {
         case '/api/info':
