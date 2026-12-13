@@ -103,12 +103,14 @@ html[data-ot-theme='glass'] { --ot-content: 0.26; --ot-panel: 0.3; --ot-popover:
 .ym-light-theme #ot-backdrop > div { filter: blur(64px) saturate(150%) brightness(1.15); }
 
 html[data-ot-theme='glass'] {
-  --ot-glass: rgb(30 30 34 / 0.34);
+  --ot-glass: rgb(30 30 34 / 0.24);
+  --ot-glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.24), inset 0 -1px 0 rgb(255 255 255 / 0.1);
   --ot-glass-dense: rgb(22 22 26 / 0.60);
 }
 html[data-ot-theme='glass'].ym-light-theme,
 html[data-ot-theme='glass']:has(.ym-light-theme) {
-  --ot-glass: rgb(255 255 255 / 0.38);
+  --ot-glass: rgb(255 255 255 / 0.29);
+  --ot-glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.75), inset 0 -1px 0 rgb(0 0 0 / 0.12);
   --ot-glass-dense: rgb(250 250 252 / 0.62);
 }
 /* Прозрачная середина и преломление по краям. */
@@ -122,7 +124,27 @@ html[data-ot-theme='glass'] :is([data-ot-glass-surface='panel'], [data-ot-glass-
   background-color: var(--ot-glass-fill, var(--ot-glass)) !important;
 }
 html[data-ot-theme='glass'] :is([data-ot-glass-surface='panel'], [data-ot-glass-surface='floating']):not(:focus-visible) {
-  box-shadow: 0 16px 48px -16px rgb(0 0 0 / 0.42) !important;
+  box-shadow: var(--ot-glass-edge), 0 16px 48px -16px rgb(0 0 0 / 0.34) !important;
+}
+/* Не меняем габариты, обложки, цвет выбранной кнопки и рамку клавиатурного фокуса. */
+html[data-ot-theme='glass'] [data-ot-glass-surface='card'] {
+  border-radius: var(--ym-radius-size-l, 16px);
+  background-color: rgb(var(--ot-tint, 22 22 26) / 0.14);
+}
+/* Яркие непрозрачные кнопки слегка пропускают фон, сохраняя штатные состояния. */
+html[data-ot-theme='glass']:not([data-ot-lite='on']) [data-ot-glass-surface='control']:is(
+  [class*='_root_primary_default_'], [class*='_root_primary_withHover_default_'], .ot-toggle:checked
+):not(:disabled, [data-disabled='true'], :hover, :active, [aria-pressed='true']) {
+  background-color: color-mix(in srgb, var(--ym-controls-color-primary-default-enabled) 84%, transparent);
+}
+html[data-ot-theme='glass']:not([data-ot-lite='on']) [data-ot-glass-surface='card']:not(:focus-within),
+html[data-ot-theme='glass']:not([data-ot-lite='on']) [data-ot-glass-surface='control']:is(button, [role='tab'], [role='switch'], input, select):not(:focus-visible, :disabled) {
+  box-shadow: var(--ot-glass-edge);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-ot-theme='glass']:not([data-ot-lite='on']) button[data-ot-glass-surface='control']:enabled:active {
+    scale: 0.97;
+  }
 }
 html[data-ot-theme='glass'] [data-ot-glass-surface='panel']:is([class*='PlayerBar_root'], [class*='NavbarDesktop_root']) {
   border-radius: 24px;

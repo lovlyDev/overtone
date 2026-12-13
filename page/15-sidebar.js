@@ -57,5 +57,8 @@
     place();
     return row;
   };
-  ot.on('tick', place);
+  // Изменения самой панели уже отслеживает наблюдатель.
+  ot.on('tick', () => {
+    if (!document.hidden && !navbar?.isConnected) place();
+  });
 })();

@@ -45,23 +45,25 @@
     return node;
   }
   function place() {
-    for (const link of ownPage() ? document.querySelectorAll('a[href*="trackId=71"]') : []) {
+    if (document.hidden) return;
+    const active = ownPage();
+    for (const link of active ? ot.trackLinks() : []) {
       const id = /trackId=(71\d{11})/.exec(link.getAttribute('href'))?.[1];
+      if (!id) continue;
       const row = link.closest('[class*="Track_root"]');
-      if (!id || !row) continue;
+      if (!row) continue;
       let remove = row.querySelector('.ot-local-remove');
       if (!remove) {
         remove = ot.el('button',{type:'button',className:'ot-local-remove',textContent:'×',ariaLabel:'Убрать из локальной библиотеки',title:'Убрать из библиотеки. Файл останется на диске.'});
         remove.addEventListener('click',(event)=>{event.preventDefault();event.stopPropagation();run(()=>api.remove(remove.dataset.id));});
         row.append(remove);
       }
-      remove.dataset.id = id;
+      if (remove.dataset.id !== id) remove.dataset.id = id;
     }
-    const active = ownPage();
     if (link.getAttribute('href') !== address()) link.setAttribute('href', address());
     if (active && !nav.hasAttribute('aria-current')) nav.setAttribute('aria-current', 'page');
     else if (!active && nav.hasAttribute('aria-current')) nav.removeAttribute('aria-current');
-    if (!ownPage()) { toolbar?.remove(); toolbar = null; return; }
+    if (!active) { toolbar?.remove(); toolbar = null; return; }
     const heading = document.querySelector('h1');
     if (!heading || toolbar?.isConnected) return;
     const cancel = ot.el('button',{type:'button',className:'ot-pill',textContent:'Отменить'});

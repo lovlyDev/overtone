@@ -157,19 +157,23 @@
   }
 
   function place() {
+    if (document.hidden) return;
     const active = new URLSearchParams(location.search).get('playlistUuid')?.startsWith('50c10ad0-');
     if (active && !nav.hasAttribute('aria-current')) nav.setAttribute('aria-current', 'page');
     else if (!active && nav.hasAttribute('aria-current')) {
       nav.removeAttribute('aria-current');
     }
-    for (const link of document.querySelectorAll('a[href*="trackId="]')) {
-      const own = /trackId=70\d{11}(?:&|$)/.test(link.getAttribute('href'));
+    for (const link of ot.trackLinks()) {
+      const id = /trackId=(70\d{11})(?:&|$)/.exec(link.getAttribute('href'))?.[1];
+      if (!id && !link.hasAttribute('data-ot-sc-id')) continue;
       const badge = link.querySelector('.ot-sc-badge');
-      if (!own) badge?.remove();
-      else if (!badge) {
+      if (badge && link.dataset.otScId === id && id) continue;
+      badge?.remove();
+      if (!id) delete link.dataset.otScId;
+      else {
         // Метка SC — ссылка: открывает трек на SoundCloud в браузере.
         const node = el('span', { className: 'ot-sc-badge', textContent: 'SC', title: 'Открыть на SoundCloud', ariaLabel: 'Открыть на SoundCloud', role: 'link' });
-        const id = /trackId=(70\d{11})/.exec(link.getAttribute('href'))[1];
+        link.dataset.otScId = id;
         node.addEventListener('click', (event) => {
           event.preventDefault();
           event.stopPropagation();

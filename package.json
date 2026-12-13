@@ -1,6 +1,6 @@
 {
   "name": "overtone",
-  "version": "1.5.4",
+  "version": "1.5.6",
   "description": "Мод для десктопной Яндекс Музыки: SoundCloud внутри, клипы, темы, эквалайзер, живой фон",
   "author": "lovlyDev",
   "homepage": "https://github.com/lovlyDev/overtone",
@@ -12,7 +12,8 @@
     "discordClientId": "1571978954707832832",
     "ymTested": [
       "5.129.0",
-      "5.130.1"
+      "5.130.1",
+      "5.131.0"
     ]
   },
   "scripts": {
