@@ -18,6 +18,10 @@ function readHeader(file) {
     fs.readSync(fd, head, 0, 16, 0);
     const headerSize = head.readUInt32LE(4);
     const jsonLength = head.readUInt32LE(12);
+    const size = fs.fstatSync(fd).size;
+    if (size < 16 || headerSize < 8 || jsonLength > headerSize - 8 || 8 + headerSize > size || jsonLength > 64 * 1024 * 1024) {
+      throw new Error('Некорректный заголовок app.asar');
+    }
     const json = Buffer.alloc(jsonLength);
     fs.readSync(fd, json, 0, jsonLength, 16);
     return {
@@ -33,10 +37,14 @@ function readHeader(file) {
 
 /** name — путь внутри архива через «/»: 'package.json' или 'app/fonts/YSText-Regular.woff2'. */
 function readFile(file, name) {
-  const { header, dataOffset } = readHeader(file);
+  const { header, dataOffset, dataLength } = readHeader(file);
   let entry = header;
   for (const part of name.split('/')) entry = entry?.files?.[part];
   if (!entry || entry.files || entry.size === undefined) return null;
+  const offset = Number(entry.offset);
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > dataLength - offset || entry.size > 256 * 1024 * 1024) {
+    throw new Error('Некорректный размер файла в app.asar');
+  }
   const buf = Buffer.alloc(entry.size);
   const fd = fs.openSync(file, 'r');
   try {

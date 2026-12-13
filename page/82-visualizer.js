@@ -94,10 +94,10 @@
     /** Тонкая звуковая волна поперёк экрана. */
     line(width, height) {
       const middle = height * 0.5;
-      pen.lineWidth = 2 * devicePixelRatio;
+      pen.lineWidth = 2 * pixelRatio;
       pen.strokeStyle = color(0.85);
       pen.shadowColor = color(0.6);
-      pen.shadowBlur = 12 * devicePixelRatio;
+      pen.shadowBlur = 12 * pixelRatio;
       pen.beginPath();
       const points = 160;
       for (let i = 0; i <= points; i += 1) {
@@ -138,14 +138,14 @@
       const radius = (poster ? Math.max(poster.width, poster.height) * 0.62 : Math.min(width, height) * 0.3) * (poster ? scale : 1);
       const count = 120;
       pen.lineCap = 'round';
-      pen.lineWidth = 2.2 * devicePixelRatio;
+      pen.lineWidth = 2.2 * pixelRatio;
       for (let i = 0; i < count; i += 1) {
         // Зеркально: левая и правая половины одинаковые, басы сверху.
         const mirror = i < count / 2 ? i : count - i;
         const level = smooth[Math.floor((mirror / (count / 2)) * (smooth.length - 1))];
         const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
-        const inner = radius + bass * 10 * devicePixelRatio;
-        const outer = inner + 4 * devicePixelRatio + level ** 1.3 * radius * 0.45;
+        const inner = radius + bass * 10 * pixelRatio;
+        const outer = inner + 4 * pixelRatio + level ** 1.3 * radius * 0.45;
         pen.strokeStyle = color(0.3 + level * 0.6);
         pen.beginPath();
         pen.moveTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner);
@@ -155,7 +155,7 @@
     },
     /** Сетка точек, дышит под бас. */
     dots(width, height) {
-      const step = 34 * devicePixelRatio;
+      const step = 34 * pixelRatio;
       const cx = width / 2;
       const cy = height / 2;
       const reach = Math.hypot(cx, cy);
@@ -163,7 +163,7 @@
         for (let x = step / 2; x < width; x += step) {
           const near = 1 - Math.hypot(x - cx, y - cy) / reach;
           const band = smooth[Math.floor((1 - near) * (smooth.length - 1))];
-          const size = (1.2 + near * bass * 4 + band * 2.5) * devicePixelRatio;
+          const size = (1.2 + near * bass * 4 + band * 2.5) * pixelRatio;
           pen.fillStyle = color(0.12 + near * 0.35 + band * 0.4);
           pen.beginPath();
           pen.arc(x, y, size, 0, Math.PI * 2);
@@ -178,7 +178,7 @@
         [20, 50, 1.6, 0.4],
         [55, 90, 2.4, 0.28],
       ];
-      pen.lineWidth = 2 * devicePixelRatio;
+      pen.lineWidth = 2 * pixelRatio;
       groups.forEach(([from, to, speed, alpha], index) => {
         let level = 0;
         for (let i = from; i < to; i += 1) level += smooth[i] / (to - from);
@@ -208,9 +208,12 @@
     DRAW[style](width, height, now / 1000);
   }
 
+  let pixelRatio = 1;
   function size() {
-    canvas.width = Math.round(innerWidth * devicePixelRatio);
-    canvas.height = Math.round(innerHeight * devicePixelRatio);
+    // Ограничиваем площадь холста на 4K и при системном масштабировании.
+    pixelRatio = Math.min(devicePixelRatio, Math.sqrt(2_073_600 / Math.max(1, innerWidth * innerHeight)));
+    canvas.width = Math.round(innerWidth * pixelRatio);
+    canvas.height = Math.round(innerHeight * pixelRatio);
   }
 
   function mount(modal) {

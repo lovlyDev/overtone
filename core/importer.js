@@ -63,7 +63,7 @@ function score(found, wanted) {
 
 function createImporter({ soundcloud, fetch = (...args) => electron().net.fetch(...args) }) {
   async function page(url) {
-    const response = await electron().net.fetch(url, { headers: { 'user-agent': UA, 'accept-language': 'ru,en;q=0.8' } });
+    const response = await fetch(url, { redirect: 'error', headers: { 'user-agent': UA, 'accept-language': 'ru,en;q=0.8' } });
     if (!response.ok) throw new Error(`Сервис ответил ${response.status}. Плейлист открыт для всех?`);
     return response.text();
   }
@@ -187,9 +187,13 @@ function createImporter({ soundcloud, fetch = (...args) => electron().net.fetch(
 
   function read(link, progress) {
     const text = String(link || '').trim();
-    if (/spotify\.com/i.test(text)) return fromSpotify(text);
-    if (/music\.apple\.com/i.test(text)) return fromApple(text);
-    if (/(^|\/\/|\.)vk\.(com|ru)\//i.test(text)) return fromVk(text, progress);
+    const url = URL.parse(/^[\w.-]+\//.test(text) ? `https://${text}` : text);
+    if (url && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.port) {
+      url.protocol = 'https:';
+      if (url.hostname === 'open.spotify.com') return fromSpotify(url.href);
+      if (url.hostname === 'music.apple.com') return fromApple(url.href);
+      if (/^(?:(?:www|m)\.)?vk\.(?:com|ru)$/.test(url.hostname)) return fromVk(url.href, progress);
+    }
     throw new Error('Нужна ссылка на плейлист Spotify, Apple Music или ВКонтакте');
   }
 

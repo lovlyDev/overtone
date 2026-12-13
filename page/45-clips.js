@@ -28,7 +28,7 @@
 
   function mark() {
     if (document.hidden) return;
-    for (const link of document.querySelectorAll('a[href*="trackId="]')) {
+    for (const link of ot.trackLinks()) {
       const id = /trackId=(\d+)/.exec(link.getAttribute('href'))?.[1];
       const badge = link.nextElementSibling?.classList.contains('ot-clip') ? link.nextElementSibling : null;
       const info = known.get(id);

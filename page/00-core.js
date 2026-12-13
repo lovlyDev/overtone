@@ -47,6 +47,16 @@
     if (light && !was) document.documentElement.dataset.otLight = 'true';
     else if (!light && was) delete document.documentElement.dataset.otLight;
   };
+  // Метки клипов, SoundCloud и локальной библиотеки делят один снимок списка
+  // за синхронный проход. После него не удерживаем удалённые строки.
+  let links;
+  ot.trackLinks = () => {
+    if (!links) {
+      links = document.querySelectorAll('a[href*="trackId="]');
+      queueMicrotask(() => { links = null; });
+    }
+    return links;
+  };
   // Модули ниже подписываются на 'tick'; своих таймеров не заводят.
   setInterval(() => ot.emit('tick', performance.now()), 500);
 })();

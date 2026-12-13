@@ -43,7 +43,7 @@ function audioHook() {
   window.__otAudio = { contexts, listeners, connect, disconnect };
 }
 
-if (!/^(https?|file|devtools|about|chrome):/.test(location.href)) {
+if (process.isMainFrame && location.protocol === 'music-application:' && location.host === 'desktop') {
   // Синхронно, если Electron умеет; иначе как можно раньше.
   try {
     if (typeof contextBridge.executeInMainWorld === 'function') contextBridge.executeInMainWorld({ func: audioHook });

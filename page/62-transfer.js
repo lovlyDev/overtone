@@ -47,9 +47,8 @@
     if (!matched.length) throw new Error('ни один трек не нашёлся ни в Яндексе, ни на SoundCloud');
     const missing = plan.tracks.filter((track) => !track.ym && !track.sc);
     onProgress('Создаю плейлист в Яндекс Музыке…');
-    // Номер аккаунта: из запросов приложения, а если их ещё не было — у самого API.
-    ot.ymUid ||= String((await call('/account/about', { method: 'GET' }))?.uid || '');
-    if (!ot.ymUid) throw new Error('не удалось узнать аккаунт Яндекс Музыки');
+    const uid = String((await call('/account/about', { method: 'GET' }))?.uid || '');
+    if (!/^\d+$/.test(uid)) throw new Error('не удалось узнать аккаунт Яндекс Музыки');
 
     // Не нашедшиеся треки — в описании плейлиста: их видно и в телефоне.
     let description = `Перенесено из ${plan.service} с Overtone.`;
@@ -57,7 +56,7 @@
       const list = missing.map((track) => `${track.artist} — ${track.title}`).join('; ');
       description += ` Не нашлись (${missing.length}): ${list}`;
     }
-    const create = (query) => call(`/users/${ot.ymUid}/playlists/create`, { query });
+    const create = (query) => call(`/users/${uid}/playlists/create`, { query });
     const base = { title: plan.title.slice(0, 120), visibility: 'private' };
     let playlist;
     try {
@@ -74,7 +73,7 @@
     let revision = playlist.revision ?? 1;
     for (let at = 0; at < ym.length; at += CHUNK) {
       onProgress(`Добавляю треки: ${Math.min(at + CHUNK, ym.length)} из ${ym.length}`);
-      const changed = await call(`/users/${ot.ymUid}/playlists/${playlist.kind}/change-relative`, {
+      const changed = await call(`/users/${uid}/playlists/${playlist.kind}/change-relative`, {
         form: { diff: JSON.stringify([{ op: 'insert', at, tracks: ym.slice(at, at + CHUNK) }]), revision: String(revision) },
       });
       revision = changed?.revision ?? revision + 1;

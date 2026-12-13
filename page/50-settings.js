@@ -519,15 +519,10 @@
     button.dataset.active = 'true';
   }
 
-  const button = el('button', { id: 'ot-button', type: 'button', title: 'Overtone (Ctrl+Shift+O)', textContent: 'Overtone' });
+  const button = el('button', { type: 'button', title: 'Overtone (Ctrl+Shift+O)' });
   button.addEventListener('click', toggleOpen);
-  // Приложение перерисовывает боковую панель, поэтому место кнопки проверяется на каждом тике.
-  const place = () => {
-    const navbar = document.querySelector('[data-test-id="NAVBAR"]') || document.body;
-    if (button.parentNode !== navbar) navbar.append(button);
-  };
-  ot.on('tick', place);
-  place();
+  ot.addSidebarItem('ot-button', button, 'Overtone',
+    '<svg class="ot-sidebar-icon" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" aria-hidden="true"><circle cx="43" cy="57" r="27"/><path d="M43 17 A40 40 0 0 1 83 57"/></svg>');
   document.addEventListener('keydown', (event) => {
     if (event.ctrlKey && event.shiftKey && event.code === 'KeyO') toggleOpen();
     else if (event.key === 'Escape' && menu) {
@@ -542,7 +537,7 @@
   document.addEventListener(
     'click',
     (event) => {
-      if (page && event.target.closest?.('[data-test-id="NAVBAR"] a[href], #ot-sc-nav a')) toggleOpen();
+      if (page && event.target.closest?.('[data-test-id="NAVBAR"] a[href], #ot-sc-nav button, #ot-local-nav a')) toggleOpen();
     },
     true,
   );

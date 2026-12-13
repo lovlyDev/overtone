@@ -17,8 +17,6 @@
     try {
       const headers = new Headers(options?.headers || (input instanceof Request ? input.headers : undefined));
       if (headers.get('authorization')) ot.ymHeaders = headers;
-      const uid = /^\/users\/(\d+)\//.exec(url.pathname)?.[1];
-      if (uid && uid !== '70') ot.ymUid = uid;
     } catch {}
     // Родные запросы пропускаем сразу; карточки, статистика и синхронизация требуют проверки тела.
     const sync = url.pathname === '/collection/sync';

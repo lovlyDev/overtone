@@ -10,8 +10,7 @@
   ot.scReady = true;
   const { el } = ot;
   const sc = window.overtone.sc;
-  const CLOUD = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.2 4 4 0 0 1 17.5 18H7z"/></svg>';
-  let nav = null;
+  const CLOUD = '<svg class="ot-sidebar-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.2 4 4 0 0 1 17.5 18H7z"/></svg>';
   let pop = null;
   let busy = false;
 
@@ -158,22 +157,23 @@
   }
 
   function place() {
-    if (nav) {
-      const active = new URLSearchParams(location.search).get('playlistUuid')?.startsWith('50c10ad0-');
-      if (nav.dataset.active !== String(!!active)) {
-        nav.dataset.active = String(!!active);
-        if (active) nav.querySelector('a')?.setAttribute('aria-current', 'page');
-        else nav.querySelector('a')?.removeAttribute('aria-current');
-      }
+    if (document.hidden) return;
+    const active = new URLSearchParams(location.search).get('playlistUuid')?.startsWith('50c10ad0-');
+    if (active && !nav.hasAttribute('aria-current')) nav.setAttribute('aria-current', 'page');
+    else if (!active && nav.hasAttribute('aria-current')) {
+      nav.removeAttribute('aria-current');
     }
-    for (const link of document.querySelectorAll('a[href*="trackId="]')) {
-      const own = /trackId=70\d{11}(?:&|$)/.test(link.getAttribute('href'));
+    for (const link of ot.trackLinks()) {
+      const id = /trackId=(70\d{11})(?:&|$)/.exec(link.getAttribute('href'))?.[1];
+      if (!id && !link.hasAttribute('data-ot-sc-id')) continue;
       const badge = link.querySelector('.ot-sc-badge');
-      if (!own) badge?.remove();
-      else if (!badge) {
+      if (badge && link.dataset.otScId === id && id) continue;
+      badge?.remove();
+      if (!id) delete link.dataset.otScId;
+      else {
         // Метка SC — ссылка: открывает трек на SoundCloud в браузере.
         const node = el('span', { className: 'ot-sc-badge', textContent: 'SC', title: 'Открыть на SoundCloud', ariaLabel: 'Открыть на SoundCloud', role: 'link' });
-        const id = /trackId=(70\d{11})/.exec(link.getAttribute('href'))[1];
+        link.dataset.otScId = id;
         node.addEventListener('click', (event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -182,27 +182,11 @@
         link.append(node);
       }
     }
-    const list = document.querySelector('[class*="NavbarDesktop_navi"]');
-    if (!list || nav?.isConnected) return;
-    const sample = document.querySelector('[data-test-id="NAVBAR_NAVIGATION_ITEM_CONCERTS"]')?.closest('li');
-    if (!sample) return;
-    nav = sample.cloneNode(true);
-    nav.id = 'ot-sc-nav';
-    const link = nav.querySelector('a');
-    link.removeAttribute('href');
-    link.removeAttribute('data-test-id');
-    link.querySelector('svg')?.replaceWith(Object.assign(document.createElement('span'), { className: 'ot-sc-navicon', innerHTML: CLOUD }));
-    const label = nav.querySelector('span[title]') || nav.querySelector('span');
-    label.textContent = 'SoundCloud';
-    label.title = 'SoundCloud';
-    link.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      show();
-    });
-    list.append(nav);
   }
 
+  const trigger = el('button', { type: 'button', title: 'SoundCloud' });
+  trigger.addEventListener('click', show);
+  const nav = ot.addSidebarItem('ot-sc-nav', trigger, 'SoundCloud', CLOUD);
   document.addEventListener(
     'pointerdown',
     (event) => pop && !pop.contains(event.target) && !nav?.contains(event.target) && close(),

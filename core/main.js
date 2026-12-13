@@ -79,10 +79,10 @@ const DEFAULTS = {
 /** Что можно показывать странице: без секрета и ключа сессии Last.fm. */
 const publicConfig = (config) => ({ ...config, lastfm: { apiKey: config.lastfm?.apiKey || '', user: config.lastfm?.user || '', enabled: Boolean(config.lastfm?.enabled), hasSecret: Boolean(config.lastfm?.secret) } });
 const MATERIALS = { mica: 'mica', acrylic: 'acrylic' };
-/** Страницы приложения идут по своей схеме; всё остальное (паспорт, devtools, окна других модов) не трогаем. */
-const FOREIGN = /^(https?|file|devtools|about|chrome|chrome-extension|data|blob):/;
+const { appPage, appIpc } = require('./access');
 
 module.exports = function start({ dataDir, root }) {
+  const ipc = appIpc(ipcMain, () => session.defaultSession, (contents) => BrowserWindow.fromWebContents(contents));
   const configFile = path.join(dataDir, 'config.json');
   let config = { ...DEFAULTS };
   try {
@@ -103,7 +103,7 @@ module.exports = function start({ dataDir, root }) {
   const api = createApi({ dataDir, soundcloud, media, getConfig: () => config, replace, wave, lyrics, video, covers, local });
   const windows = new Set();
   const broadcast = (channel, data) => {
-    for (const win of windows) if (!win.isDestroyed()) win.webContents.send(channel, data);
+    for (const win of windows) if (!win.isDestroyed() && appPage(win.webContents.getURL())) win.webContents.send(channel, data);
   };
   const saveConfig = (patch) => {
     config = { ...config, ...patch };
@@ -150,16 +150,20 @@ module.exports = function start({ dataDir, root }) {
   function attach(win) {
     const contents = win.webContents;
     contents.on('dom-ready', () => {
-      if (FOREIGN.test(contents.getURL())) return;
+      if (contents.session !== session.defaultSession || !appPage(contents.getURL())) {
+        windows.delete(win);
+        return;
+      }
       windows.add(win);
       system.watchWindow(win);
       applyMaterial(win);
       try {
         const { css, scripts } = readPage();
         contents.insertCSS(css);
+        const frame = contents.mainFrame;
         scripts.reduce(
           (queue, { name, code }) =>
-            queue.then(() => contents.executeJavaScript(code).catch((error) => console.error(`[overtone] ${name}`, error))),
+            queue.then(() => frame === contents.mainFrame && appPage(frame.url) && frame.executeJavaScript(code).catch((error) => console.error(`[overtone] ${name}`, error))),
           Promise.resolve(),
         );
       } catch (error) {
@@ -169,10 +173,10 @@ module.exports = function start({ dataDir, root }) {
     win.on('closed', () => windows.delete(win));
   }
 
-  ipcMain.on('overtone:config', (event) => {
+  ipc.on('overtone:config', (event) => {
     event.returnValue = publicConfig(config);
   });
-  ipcMain.handle('overtone:set', (_event, patch) => {
+  ipc.handle('overtone:set', (_event, patch) => {
     // Секрет и сессию Last.fm страница не видит, поэтому при сохранении не даём их затереть пустыми.
     if (patch.lastfm) patch = { ...patch, lastfm: { ...config.lastfm, ...patch.lastfm, session: config.lastfm?.session || '', user: config.lastfm?.user || '', ...(patch.lastfm.secret ? { secret: patch.lastfm.secret } : { secret: config.lastfm?.secret || '' }) } };
     saveConfig(patch);
@@ -184,26 +188,26 @@ module.exports = function start({ dataDir, root }) {
     if ('videoCacheMb' in patch) video.trim();
     return publicConfig(config);
   });
-  ipcMain.handle('overtone:release', async (_event, force) => {
+  ipc.handle('overtone:release', async (_event, force) => {
     await release.check(Boolean(force));
     return release.info();
   });
-  ipcMain.handle('overtone:release-update', () => release.update());
-  ipcMain.handle('overtone:release-page', () => release.openReleases());
-  ipcMain.handle('overtone:health', (_event, report) => {
+  ipc.handle('overtone:release-update', () => release.update());
+  ipc.handle('overtone:release-page', () => release.openReleases());
+  ipc.handle('overtone:health', (_event, report) => {
     release.setHealth(report);
     return release.info();
   });
-  ipcMain.handle('overtone:sc-import', async (_event, link) => api.uuidOf((await soundcloud.importLikes(link)).key));
-  ipcMain.handle('overtone:wave', async (event, options = {}) => {
+  ipc.handle('overtone:sc-import', async (_event, link) => api.uuidOf((await soundcloud.importLikes(link)).key));
+  ipc.handle('overtone:wave', async (event, options = {}) => {
     const from = /^70\d{11}$/.test(String(options.from || '')) ? String(Number(options.from) - 7_000_000_000_000) : null;
     const entry = await wave.build({ from, mood: options.mood, progress: (text) => event.sender.send('overtone:wave-progress', text) });
     return api.uuidOf(entry.key);
   });
-  ipcMain.handle('overtone:wave-summary', () => ({ ...wave.summary(), moods: Object.fromEntries(Object.entries(wave.MOODS).map(([key, value]) => [key, value.name])) }));
-  ipcMain.handle('overtone:discord', () => discord.status());
-  ipcMain.handle('overtone:hotkeys', () => ({ defaults: system.HOTKEYS, failed: system.failedHotkeys() }));
-  ipcMain.on('overtone:playing', (_event, state) => {
+  ipc.handle('overtone:wave-summary', () => ({ ...wave.summary(), moods: Object.fromEntries(Object.entries(wave.MOODS).map(([key, value]) => [key, value.name])) }));
+  ipc.handle('overtone:discord', () => discord.status());
+  ipc.handle('overtone:hotkeys', () => ({ defaults: system.HOTKEYS, failed: system.failedHotkeys() }));
+  ipc.on('overtone:playing', (_event, state) => {
     system.setPlaying(state?.playing);
     lastfm.update(state);
     // У трека SoundCloud ссылку на его страницу знает только главный процесс.
@@ -216,20 +220,20 @@ module.exports = function start({ dataDir, root }) {
     wave.observe(state);
     stats.observe(state);
   });
-  ipcMain.on('overtone:pause', () => system.playerAction('PAUSE'));
-  ipcMain.handle('overtone:lastfm-login', () => lastfm.startLogin());
-  ipcMain.handle('overtone:lastfm-finish', () => lastfm.finishLogin());
-  ipcMain.handle('overtone:lastfm-logout', () => lastfm.logout());
-  ipcMain.handle('overtone:video', (_event, track) => video.get(track));
-  ipcMain.handle('overtone:video-audio', (_event, track) => video.audio(track));
-  ipcMain.handle('overtone:video-offset', (_event, track, offset) => (offset === undefined ? video.offsetOf(track) : video.setOffset(track, offset)));
-  ipcMain.handle('overtone:video-warm', async (_event, track) => Boolean(await video.warm(track)));
-  ipcMain.handle('overtone:video-reject', (_event, track) => video.reject(track));
+  ipc.on('overtone:pause', () => system.playerAction('PAUSE'));
+  ipc.handle('overtone:lastfm-login', () => lastfm.startLogin());
+  ipc.handle('overtone:lastfm-finish', () => lastfm.finishLogin());
+  ipc.handle('overtone:lastfm-logout', () => lastfm.logout());
+  ipc.handle('overtone:video', (_event, track) => video.get(track));
+  ipc.handle('overtone:video-audio', (_event, track) => video.audio(track));
+  ipc.handle('overtone:video-offset', (_event, track, offset) => (offset === undefined ? video.offsetOf(track) : video.setOffset(track, offset)));
+  ipc.handle('overtone:video-warm', async (_event, track) => Boolean(await video.warm(track)));
+  ipc.handle('overtone:video-reject', (_event, track) => video.reject(track));
   // Поиск возвращает ключ страницы: приложение откроет её как обычный плейлист, а данные подставит core/api.js.
-  ipcMain.handle('overtone:sc-search', async (_event, query) => api.uuidOf((await soundcloud.search(query)).key));
-  ipcMain.handle('overtone:sc-recent', () => soundcloud.searches().map((item) => ({ uuid: api.uuidOf(item.key), query: item.kind ? item.title : item.import ? item.title : item.link ? `${item.title} · ссылка` : item.query, pinned: Boolean(item.pinned) })));
-  ipcMain.handle('overtone:local-state', () => local.snapshot());
-  ipcMain.handle('overtone:mix-source', async (_event, key) => {
+  ipc.handle('overtone:sc-search', async (_event, query) => api.uuidOf((await soundcloud.search(query)).key));
+  ipc.handle('overtone:sc-recent', () => soundcloud.searches().map((item) => ({ uuid: api.uuidOf(item.key), query: item.kind ? item.title : item.import ? item.title : item.link ? `${item.title} · ссылка` : item.query, pinned: Boolean(item.pinned) })));
+  ipc.handle('overtone:local-state', () => local.snapshot());
+  ipc.handle('overtone:mix-source', async (_event, key) => {
     const id = String(key);
     await media.ready;
     if (local.isLocal(id) && local.track(id)) return { url: media.localUrl(id), version: local.track(id).mtimeMs };
@@ -238,11 +242,11 @@ module.exports = function start({ dataDir, root }) {
     }
     return null;
   });
-  ipcMain.handle('overtone:local-artwork', (_event, id) => local.artwork(String(id)));
-  ipcMain.handle('overtone:local-rescan', () => local.rescan());
-  ipcMain.handle('overtone:local-cancel', () => local.cancel());
-  ipcMain.handle('overtone:local-remove', (_event, id) => { local.remove(String(id)); return local.snapshot(); });
-  ipcMain.handle('overtone:local-import', async (event, folders) => {
+  ipc.handle('overtone:local-artwork', (_event, id) => local.artwork(String(id)));
+  ipc.handle('overtone:local-rescan', () => local.rescan());
+  ipc.handle('overtone:local-cancel', () => local.cancel());
+  ipc.handle('overtone:local-remove', (_event, id) => { local.remove(String(id)); return local.snapshot(); });
+  ipc.handle('overtone:local-import', async (event, folders) => {
     const options = folders
       ? { title: 'Добавить папки с музыкой', properties: ['openDirectory', 'multiSelections'] }
       : { title: 'Добавить MP3 и FLAC', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Музыка', extensions: ['mp3', 'flac'] }] };
@@ -251,28 +255,28 @@ module.exports = function start({ dataDir, root }) {
     if (result.canceled) return { ...local.snapshot(), cancelled: true };
     return local.scan(result.filePaths);
   });
-  ipcMain.handle('overtone:api', (_event, request) => api.resolve(request));
-  ipcMain.handle('overtone:video-stats', () => video.stats());
-  ipcMain.handle('overtone:video-known', () => video.known());
-  ipcMain.handle('overtone:video-save', (_event, track) => video.save(track));
-  ipcMain.handle('overtone:sc-open', (_event, id) => {
+  ipc.handle('overtone:api', (_event, request) => api.resolve(request));
+  ipc.handle('overtone:video-stats', () => video.stats());
+  ipc.handle('overtone:video-known', () => video.known());
+  ipc.handle('overtone:video-save', (_event, track) => video.save(track));
+  ipc.handle('overtone:sc-open', (_event, id) => {
     const track = soundcloud.track(String(Number(id) - 7_000_000_000_000));
     if (track?.url && /^https:\/\/(www\.|m\.)?soundcloud\.com\//.test(track.url)) require('electron').shell.openExternal(track.url);
   });
-  ipcMain.handle('overtone:video-clear', () => video.clear());
+  ipc.handle('overtone:video-clear', () => video.clear());
   // Кеш целиком: треки SoundCloud, клипы и мелочь (тексты, обложки, настройки разведки).
-  ipcMain.handle('overtone:cache-stats', () => {
+  ipc.handle('overtone:cache-stats', () => {
     const small = ['lyrics.json', 'covers.json', 'soundcloud.json', 'taste.json', 'stats.json']
       .map((name) => path.join(dataDir, name))
       .reduce((sum, file) => sum + (fs.existsSync(file) ? fs.statSync(file).size : 0), 0);
     return { audio: soundcloud.cacheStats(), video: video.stats(), small };
   });
-  ipcMain.handle('overtone:cache-clear', (_event, kind) => {
+  ipc.handle('overtone:cache-clear', (_event, kind) => {
     if (kind === 'audio') return soundcloud.clearCache();
     if (kind === 'video') return video.clear();
     return null;
   });
-  ipcMain.handle('overtone:cache-open', () => shell.openPath(path.join(dataDir, 'cache')));
+  ipc.handle('overtone:cache-open', () => shell.openPath(path.join(dataDir, 'cache')));
 
   app.whenReady().then(() => {
     const preload = { type: 'frame', id: 'overtone', filePath: path.join(root, 'core', 'preload.js') };
@@ -286,10 +290,10 @@ module.exports = function start({ dataDir, root }) {
   // установщик несколько минут в фоне ждёт: если приложение обновилось, ставит мод обратно и открывает его.
   app.on('will-quit', () => stats.save());
   const importer = createImporter({ soundcloud });
-  ipcMain.handle('overtone:transfer-prepare', (event, link) => importer.prepare(link, (text) => !event.sender.isDestroyed() && event.sender.send('overtone:transfer-progress', text)));
-  ipcMain.handle('overtone:transfer-extras', (_event, uuid, extras) => api.setTransfer(uuid, extras));
-  ipcMain.handle('overtone:transfer-list', () => api.transferUuids());
-  ipcMain.handle('overtone:stats', (_event, period) => stats.summary(period));
+  ipc.handle('overtone:transfer-prepare', (event, link) => importer.prepare(link, (text) => !event.sender.isDestroyed() && event.sender.send('overtone:transfer-progress', text)));
+  ipc.handle('overtone:transfer-extras', (_event, uuid, extras) => api.setTransfer(uuid, extras));
+  ipc.handle('overtone:transfer-list', () => api.transferUuids());
+  ipc.handle('overtone:stats', (_event, period) => stats.summary(period));
   app.on('will-quit', () => {
     const installer = path.join(dataDir, 'Overtone.exe');
     if (!fs.existsSync(installer) || fs.existsSync(path.join(dataDir, 'dev-path.txt')) || release.updating) return;
